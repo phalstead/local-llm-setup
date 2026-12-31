@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local LLM Setup Planner</title>
+<meta name="description" content="Describe your machine — get tiered engine and model picks with quants, configs and expected speed.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0e15; --panel:rgba(21,27,40,.78); --panel2:#192132;
+    --line:rgba(148,170,205,.14); --line-strong:rgba(148,170,205,.30);
+    --text:#e9edf4; --muted:#94a3b8; --accent:#5aa7ff; --accent2:#8f7bff;
+    --good:#4cc38a; --warn:#e5b95c; --bad:#e5735c; --chip:rgba(90,167,255,.08);
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;color:var(--text);
+    font:15px/1.55 "Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:
+      radial-gradient(1100px 520px at 85% -10%, rgba(143,123,255,.14), transparent 60%),
+      radial-gradient(900px 480px at -10% 0%, rgba(90,167,255,.12), transparent 55%),
+      var(--bg);
+    background-attachment:fixed;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:34px 22px 70px}
+  .banner-slot{margin-bottom:18px;border:1px dashed var(--line-strong);border-radius:var(--radius);
+    padding:14px 18px;background:var(--panel)}
+  .banner-slot:empty{display:none}
+  header h1{
+    font-size:clamp(26px,4vw,34px);margin:0 0 6px;letter-spacing:-.02em;font-weight:800;
+    color:var(--text);
+  }
+  .sub{color:var(--muted);margin:0;max-width:60ch}
+  h2{font-size:17px;margin:38px 0 14px;display:flex;align-items:center;gap:12px}
+  h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line-strong),transparent)}
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:20px}
+  .detect{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;margin-top:4px;font-size:13px;padding:7px 13px}
+  .detect svg{width:15px;height:15px;flex:none}
+  .grid{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:14px;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px;backdrop-filter:blur(10px);box-shadow:0 10px 30px rgba(0,0,0,.25);
+  }
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:600}
+  .field input,.field select{
+    background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:9px;padding:8px 10px;font-size:14px;width:100%;
+    transition:border-color .12s ease,box-shadow .12s ease;
+  }
+  .field input:focus,.field select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,167,255,.18)}
+  .summary{margin-top:14px;color:var(--muted);font-size:13.5px}
+  .summary b{color:var(--text)}
+  .pill{display:inline-block;background:var(--chip);border:1px solid var(--line);
+    border-radius:999px;padding:1px 9px;font-size:12px;color:var(--accent);margin-left:6px}
+  .detect-note{margin-top:8px;font-size:12.5px;color:var(--warn)}
+  .card{
+    background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);padding:15px 18px;margin-bottom:12px;
+    backdrop-filter:blur(8px);transition:transform .12s ease,border-color .12s ease;
+  }
+  .card:hover{transform:translateY(-1px);border-color:var(--line-strong)}
+  .card:has(.tier.skip){opacity:.72}
+  .card h3{margin:0 0 8px;font-size:15.5px;font-weight:700}
+  .tier{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;
+    letter-spacing:.05em;border-radius:999px;padding:2px 9px;margin-right:8px;vertical-align:1px}
+  .tier.best{background:rgba(76,195,138,.16);color:var(--good)}
+  .tier.alt{background:rgba(90,167,255,.16);color:var(--accent)}
+  .tier.niche{background:rgba(229,185,92,.16);color:var(--warn)}
+  .tier.skip{background:rgba(229,115,92,.13);color:var(--bad)}
+  .tier.fits{background:rgba(76,195,138,.16);color:var(--good)}
+  .tier.offload{background:rgba(229,185,92,.16);color:var(--warn)}
+  .tier.big{background:rgba(229,115,92,.13);color:var(--bad)}
+  .pros,.cons{margin:4px 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
+  .pros li::marker{color:var(--good)} .cons li::marker{color:var(--bad)}
+  .hint{font-size:13px;color:var(--text);background:var(--panel2);border:1px solid var(--line);
+    border-radius:8px;padding:7px 11px;margin-top:9px;font-family:ui-monospace,Consolas,monospace}
+  .mrow{
+    display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;
+    background:var(--panel);border:1px solid var(--line);border-radius:11px;
+    padding:10px 14px;margin-bottom:7px;font-size:13.5px;
+    transition:border-color .12s ease,transform .12s ease;
+  }
+  .mrow:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .mrow .mname{font-weight:700;font-size:14px}
+  .mrow .meta{color:var(--muted)}
+  .mrow .cfg{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--text);
+    background:var(--panel2);border-radius:6px;padding:2px 7px}
+  .stars{color:var(--warn);font-size:12px;letter-spacing:1px}
+  .info{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px 18px;font-size:13.5px;backdrop-filter:blur(8px)}
+  .info ul{margin:6px 0;padding-left:18px}
+  .info li{margin:4px 0;color:var(--muted)} .info li b{color:var(--text)}
+  .info code{background:var(--panel2);border-radius:5px;padding:1px 5px;font-size:12.5px}
+  .info a{color:var(--accent)}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}
+  th,td{text-align:left;border-bottom:1px solid var(--line);padding:5px 8px}
+  th{color:var(--muted);font-weight:600}
+  .btnrow{margin-top:28px;display:flex;gap:10px;flex-wrap:wrap}
+  .btn{
+    background:var(--accent);border:none;color:#08111f;
+    font-weight:700;border-radius:10px;padding:9px 18px;font-size:14px;cursor:pointer;
+    box-shadow:0 2px 8px rgba(0,0,0,.35);transition:transform .12s ease,box-shadow .12s ease;
+  }
+  .btn:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.45)}
+  .btn.ghost{background:var(--chip);color:var(--text);border:1px solid var(--line);box-shadow:none}
+  .muted{color:var(--muted)}
+  footer{margin-top:44px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:14px}
+  :root{color-scheme:dark}
+  ::selection{background:rgba(90,167,255,.35);color:var(--text)}
+  *{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr)} header{flex-direction:column} }
+  @media (max-width:640px){ .wrap{padding:22px 14px 50px} .grid{padding:14px;grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- Banner slot: add announcement/campaign content here later (remove hidden) -->
+  <div id="banner-slot" class="banner-slot" hidden></div>
+  <header>
+  <div>
+  <h1>Local LLM Setup Planner</h1>
+  <p class="sub">Describe your machine. Get tiered engine options, tiered model picks with quantization,
+  configs and expected speed — everything a new user needs to start running models locally.</p>
+  </div>
+  <button class="btn ghost detect" id="btn-detect" title="Read GPU, OS and RAM from your browser">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>
+    </svg>
+    Detect hardware
+  </button>
+  </header>
+
+  <div class="grid">
+    <div class="field">
+      <label for="in-os">Operating system</label>
+      <select id="in-os">
+        <option value="windows" selected>Windows</option>
+        <option value="linux">Linux</option>
+        <option value="macos">macOS (Apple Silicon)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="in-gpu">GPU</label>
+      <input id="in-gpu" list="gpu-list" value="NVIDIA RTX 4080" placeholder="type to auto-fill — e.g. RTX 4090, RX 7900 XTX, M4 Max" title="Type a GPU name to auto-fill its specs">
+      <datalist id="gpu-list"></datalist>
+    </div>
+    <div class="field">
+      <label for="in-gpu-count">GPU count</label>
+      <input id="in-gpu-count" type="number" min="1" max="8" step="1" value="1">
+    </div>
+    <div class="field">
+      <label for="in-cpu">CPU (optional)</label>
+      <input id="in-cpu" list="cpu-list" placeholder="e.g. Ryzen 7 5800X3D, i9-14900K">
+      <datalist id="cpu-list"></datalist>
+    </div>
+    <div class="field">
+      <label for="in-ram">System RAM (GB)</label>
+      <input id="in-ram" type="number" min="4" max="2048" step="1" value="32">
+    </div>
+    <div class="field">
+      <label for="in-ctx">Target context</label>
+      <select id="in-ctx">
+        <option value="8">8K</option>
+        <option value="16" selected>16K</option>
+        <option value="32">32K</option>
+        <option value="64">64K</option>
+        <option value="128">128K</option>
+      </select>
+    </div>
+  </div>
+  <div class="summary" id="hw-summary"></div>
+  <div class="detect-note" id="detect-note" hidden></div>
+
+  <h2>Engine options</h2>
+  <div id="engine-list"></div>
+
+  <h2>Model options</h2>
+  <div id="model-list"></div>
+
+  <h2>Worth knowing</h2>
+  <div class="info" id="info-body"></div>
+
+  <div class="btnrow">
+    <button class="btn" id="btn-copy">Copy plan as text</button>
+    <button class="btn ghost" id="btn-link">Copy shareable link</button>
+  </div>
+
+  <footer>
+    Static single-file tool — host on GitHub Pages (repo root, Pages on) or any static host.
+    All logic runs in your browser; nothing is uploaded (the only external request is the Google Fonts stylesheet). Speed figures are estimates:
+    memory-bandwidth-bound decode, ~70% efficiency for llama.cpp-class runtimes.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ---------------- data catalogs ---------------- */
+// [name, vramGB, bandwidthGB/s, vendor, arch]
+const GPUS=[
+  // NVIDIA — Blackwell
+  ["NVIDIA RTX 5090",32,1792,"nvidia","Blackwell"],
+  ["NVIDIA RTX 5080",16,960,"nvidia","Blackwell"],
+  ["NVIDIA RTX 5070 Ti",16,896,"nvidia","Blackwell"],
+  ["NVIDIA RTX 5070",12,672,"nvidia","Blackwell"],
+  ["NVIDIA RTX 5060 Ti 16GB",16,448,"nvidia","Blackwell"],
+  ["NVIDIA RTX 5060 Ti",8,448,"nvidia","Blackwell"],
+  ["NVIDIA RTX 5060",8,448,"nvidia","Blackwell"],
+  // NVIDIA — Ada
+  ["NVIDIA RTX 4090",24,1008,"nvidia","Ada"],
+  ["NVIDIA RTX 4080 Super",16,736,"nvidia","Ada"],
+  ["NVIDIA RTX 4080",16,716.8,"nvidia","Ada"],
+  ["NVIDIA RTX 4070 Ti Super",16,672,"nvidia","Ada"],
+  ["NVIDIA RTX 4070 Ti",12,504,"nvidia","Ada"],
+  ["NVIDIA RTX 4070 Super",12,504,"nvidia","Ada"],
+  ["NVIDIA RTX 4070",12,504,"nvidia","Ada"],
+  ["NVIDIA RTX 4060 Ti 16GB",16,288,"nvidia","Ada"],
+  ["NVIDIA RTX 4060 Ti",8,288,"nvidia","Ada"],
+  ["NVIDIA RTX 4060",8,272,"nvidia","Ada"],
+  // NVIDIA — Ampere
+  ["NVIDIA RTX 3090",24,936,"nvidia","Ampere"],
+  ["NVIDIA RTX 3080 12GB",12,760,"nvidia","Ampere"],
+  ["NVIDIA RTX 3060 12GB",12,360,"nvidia","Ampere"],
+  // NVIDIA — Turing
+  ["NVIDIA RTX 2080 Ti",11,616,"nvidia","Turing"],
+  ["NVIDIA RTX 2080 Super",8,616,"nvidia","Turing"],
+  ["NVIDIA RTX 2070 Super",8,504,"nvidia","Turing"],
+  ["NVIDIA RTX 2060 12GB",12,336,"nvidia","Turing"],
+  ["NVIDIA GTX 1660 Super",6,336,"nvidia","Turing"],
+  // NVIDIA — Pascal
+  ["NVIDIA GTX 1080 Ti",11,352,"nvidia","Pascal"],
+  ["NVIDIA GTX 1080",8,320,"nvidia","Pascal"],
+  ["NVIDIA GTX 1070",8,256,"nvidia","Pascal"],
+  // AMD — RDNA 4 / 3 / 2
+  ["AMD RX 9070 XT",16,640,"amd","RDNA 4"],
+  ["AMD RX 7900 XT",20,800,"amd","RDNA 3"],
+  ["AMD RX 7900 XTX",24,960,"amd","RDNA 3"],
+  ["AMD RX 6800 XT",16,512,"amd","RDNA 2"],
+  ["AMD RX 6800",16,512,"amd","RDNA 2"],
+  ["AMD RX 6700 XT",12,384,"amd","RDNA 2"],
+  ["AMD RX 6600",8,224,"amd","RDNA 2"],
+  // AMD — older
+  ["AMD RX 5700 XT",8,448,"amd","RDNA 1"],
+  ["AMD RX 580",8,256,"amd","Polaris"],
+  // Intel — discrete Arc
+  ["Intel Arc B580 12GB",12,456,"intel","Battlemage"],
+  ["Intel Arc B570 10GB",10,380,"intel","Battlemage"],
+  ["Intel Arc A770 16GB",16,560,"intel","Alchemist"],
+  ["Intel Arc A750 8GB",8,560,"intel","Alchemist"],
+  ["Intel Arc A380 6GB",6,186,"intel","Alchemist"],
+  // Intel — Core Ultra iGPU (shares system RAM)
+  ["Intel Arc iGPU (Core Ultra)",0,120,"intel","Xe2"],
+  // Apple Silicon
+  ["Apple M4 Max",128,546,"apple","Apple Silicon"],
+  ["Apple M4 Pro",64,273,"apple","Apple Silicon"],
+  ["Apple M4",32,120,"apple","Apple Silicon"],
+  ["Apple M3 Ultra",512,819,"apple","Apple Silicon"],
+  ["Apple M3 Max",64,400,"apple","Apple Silicon"],
+  ["Apple M3 Pro",36,150,"apple","Apple Silicon"],
+  ["Apple M3",16,100,"apple","Apple Silicon"],
+  ["Apple M2 Ultra",128,800,"apple","Apple Silicon"],
+  ["Apple M2 Pro",32,200,"apple","Apple Silicon"],
+  ["Apple M2",16,100,"apple","Apple Silicon"],
+  ["Apple M1 Ultra",128,800,"apple","Apple Silicon"],
+  ["Apple M1 Pro",32,200,"apple","Apple Silicon"],
+  ["Apple M1",16,68,"apple","Apple Silicon"],
+  ["Integrated / none",0,0,"none","-"],
+];
+const CPUS=[
+  // AMD — Zen 2 through Zen 5 (oldest still commonly in use)
+  "AMD Ryzen 7 2700X","AMD Ryzen 5 2600","AMD Ryzen 7 3700X","AMD Ryzen 5 3600",
+  "AMD Ryzen 5 4500","AMD Ryzen 7 4700G","AMD Ryzen 5 5600G","AMD Ryzen 7 5700G",
+  "AMD Ryzen 5 5600X","AMD Ryzen 7 5700X","AMD Ryzen 7 5800X","AMD Ryzen 7 5800X3D",
+  "AMD Ryzen 9 5900X","AMD Ryzen 9 5950X",
+  "AMD Ryzen 5 7600","AMD Ryzen 5 7600X","AMD Ryzen 7 7700X","AMD Ryzen 7 7800X3D",
+  "AMD Ryzen 9 7900X","AMD Ryzen 9 7950X","AMD Ryzen 9 7950X3D",
+  "AMD Ryzen 5 9600X","AMD Ryzen 7 9700X","AMD Ryzen 7 9800X3D","AMD Ryzen 9 9950X","AMD Ryzen 9 9950X3D",
+  // Intel — 8th gen and newer
+  "Intel Core i5-8400","Intel Core i7-8700K",
+  "Intel Core i5-9600K","Intel Core i7-9700K","Intel Core i9-9900K",
+  "Intel Core i5-10400","Intel Core i5-10600K","Intel Core i7-10700K","Intel Core i9-10850K","Intel Core i9-10900K",
+  "Intel Core i5-11400","Intel Core i5-11600K","Intel Core i7-11700K","Intel Core i9-11900","Intel Core i9-11900K","Intel Core i9-11900KF",
+  "Intel Core i5-12400","Intel Core i5-12500","Intel Core i5-12600K","Intel Core i7-12700","Intel Core i7-12700K","Intel Core i9-12900K",
+  "Intel Core i5-13400","Intel Core i5-13500","Intel Core i5-13600K","Intel Core i7-13700","Intel Core i7-13700K","Intel Core i9-13900K","Intel Core i9-13900KF",
+  "Intel Core i5-14400","Intel Core i5-14600K","Intel Core i7-14700","Intel Core i7-14700K","Intel Core i9-14900K","Intel Core i9-14900KF",
+  "Intel Core Ultra 7 155H","Intel Core Ultra 7 258V","Intel Core Ultra 9 285K",
+  // Apple Silicon
+  "Apple M1","Apple M1 Pro","Apple M1 Max","Apple M2","Apple M2 Pro","Apple M2 Max",
+  "Apple M3","Apple M3 Pro","Apple M3 Max","Apple M3 Ultra",
+  "Apple M4","Apple M4 Pro","Apple M4 Max",
+];
+// q = GGUF weight size in GB per quant; kv = GB of KV cache per 1K tokens (fp16); moe/active for MoE models
+const MODELS=[
+{name:"Llama 3.2 1B",params:1,q:{q4:0.8,q8:1.2},kv:0.01,quality:2,tags:"tiny/drafting, multilingual",hf:"https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF"},
+{name:"Llama 3.2 3B",params:3,q:{q4:1.9,q5:2.2,q6:2.6,q8:3.2},kv:0.03,quality:2,tags:"tiny/drafting, multilingual",hf:"https://huggingface.co/lmstudio-community/Llama-3.2-3B-Instruct-GGUF"},
+{name:"Qwen3 0.6B",params:1,q:{q4:0.45,q5:0.55,q6:0.62,q8:0.8},kv:0.01,quality:2,tags:"tiny/drafting, multilingual",hf:"https://huggingface.co/bartowski/Qwen_Qwen3-0.6B-GGUF"},
+{name:"Qwen3 1.7B",params:2,q:{q4:1.3,q5:1.5,q6:1.8,q8:2.2},kv:0.02,quality:2,tags:"tiny/drafting, tool-use",hf:"https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF"},
+{name:"Qwen3 4B",params:4,q:{q4:2.5,q5:2.9,q6:3.4,q8:4.2},kv:0.04,quality:3,tags:"tiny/drafting, reasoning",hf:"https://huggingface.co/Qwen/Qwen3-4B-GGUF"},
+{name:"Qwen3 4B Instruct 2507",params:4,q:{q4:2.5,q5:2.9,q6:3.4,q8:4.2},kv:0.04,quality:3,tags:"tiny/drafting, tool-use",hf:"https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF"},
+{name:"Gemma 3 1B",params:1,q:{q4:0.75,q5:0.9,q6:1.0,q8:1.3},kv:0.01,quality:1,tags:"tiny/drafting, multilingual",hf:"https://huggingface.co/bartowski/gemma-3-1b-it-GGUF"},
+{name:"Gemma 3 4B",params:4,q:{q4:3.1,q5:3.6,q6:4.4,q8:5.4},kv:0.04,quality:3,tags:"multimodal",hf:"https://huggingface.co/bartowski/gemma-3-4b-it-GGUF"},
+{name:"Gemma 4 E2B",params:5,q:{q4:3.1,q5:3.6,q6:4.2,q8:5.0},kv:0.04,quality:3,tags:"tiny/drafting, multimodal",hf:"https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF"},
+{name:"Gemma 4 E4B",params:8,q:{q4:5.0,q5:5.8,q6:6.3,q8:8.0},kv:0.06,quality:3,tags:"multimodal",hf:"https://huggingface.co/bartowski/google_gemma-4-E4B-it-GGUF"},
+{name:"Granite 4.0-H micro",params:3,q:{q4:2.1,q5:2.4,q6:2.8,q8:3.4},kv:0.02,quality:2,tags:"tiny/drafting, tool-use",hf:"https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF"},
+{name:"SmolLM3 3B",params:3,q:{q4:1.9,q5:2.2,q6:2.5,q8:3.3},kv:0.03,quality:2,tags:"tiny/drafting, multilingual, long-context",hf:"https://huggingface.co/ggml-org/SmolLM3-3B-GGUF"},
+{name:"Phi-4-mini",params:4,q:{q4:2.5,q5:2.9,q6:3.2,q8:4.1},kv:0.04,quality:3,tags:"tiny/drafting, reasoning",hf:"https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF"},
+{name:"Qwen3.5 9B",params:9,q:{q4:6.2,q5:7.0,q6:8.2,q8:9.5},kv:0.08,quality:4,tags:"general, multimodal",hf:"https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF"},
+{name:"Llama 3.1 8B",params:8,q:{q4:4.9,q5:5.7,q6:6.9,q8:8.5},kv:0.08,quality:3,tags:"general",hf:"https://huggingface.co/bartowski/Llama-3.1-8B-Instruct-GGUF"},
+{name:"Qwen3 8B",params:8,q:{q4:5.2,q5:5.9,q6:6.7,q8:8.7},kv:0.09,quality:4,tags:"general, reasoning, tool-use",hf:"https://huggingface.co/bartowski/Qwen_Qwen3-8B-GGUF"},
+{name:"Ling-3.0-tiny",params:8,q:{q4:4.8,q5:5.6,q6:6.6,q8:8.3},kv:0.08,quality:3,tags:"general, reasoning",hf:"https://huggingface.co/bartowski/Ling-3.0-tiny-GGUF"},
+{name:"DeepSeek-R1-0528-Qwen3-8B",params:8,q:{q4:5.0,q5:5.8,q6:6.9,q8:8.6},kv:0.09,quality:4,tags:"reasoning",hf:"https://huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF"},
+{name:"Mistral Nemo 12B",params:12,q:{q4:7.1,q5:8.2,q6:9.9,q8:12.9},kv:0.12,quality:3,tags:"general, multilingual, long-context",hf:"https://huggingface.co/bartowski/Mistral-Nemo-Instruct-2407-GGUF"},
+{name:"Gemma 3 12B",params:12,q:{q4:8.1,q5:9.4,q6:11.2,q8:14.4},kv:0.12,quality:3,tags:"multimodal",hf:"https://huggingface.co/bartowski/gemma-3-12b-it-GGUF"},
+{name:"Gemma 4 12B",params:12,q:{q4:7.9,q5:8.8,q6:10.2,q8:12.7},kv:0.10,quality:4,tags:"general, multimodal",hf:"https://huggingface.co/bartowski/gemma-4-12B-it-GGUF"},
+{name:"Qwen3 14B",params:14,q:{q4:9.3,q5:10.8,q6:13.0,q8:16.0},kv:0.14,quality:4,tags:"general, reasoning",hf:"https://huggingface.co/Qwen/Qwen3-14B-GGUF"},
+{name:"Qwen2.5-Coder 14B",params:14,q:{q4:9.0,q5:10.5,q6:12.6,q8:15.4},kv:0.14,quality:4,tags:"code",hf:"https://huggingface.co/bartowski/Qwen2.5-Coder-14B-GGUF"},
+{name:"Phi-4 14B",params:14,q:{q4:9.1,q5:10.6,q6:12.7,q8:15.6},kv:0.14,quality:4,tags:"reasoning",hf:"https://huggingface.co/microsoft/Phi-4-GGUF"},
+{name:"DeepSeek-R1-Distill-Qwen-14B",params:14,q:{q4:9.1,q5:10.6,q6:12.7,q8:15.6},kv:0.14,quality:4,tags:"reasoning",hf:"https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF"},
+{name:"Mistral Small 24B",params:24,q:{q4:13.9,q5:16.1,q6:19.3,q8:25.5},kv:0.22,quality:4,tags:"general, tool-use",hf:"https://huggingface.co/bartowski/Mistral-Small-24B-Instruct-2501-GGUF"},
+{name:"Mistral Small 3.2 24B",params:24,q:{q4:14.3,q5:16.8,q6:19.4,q8:25.1},kv:0.22,quality:4,tags:"general, multimodal, tool-use, long-context",hf:"https://huggingface.co/unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF"},
+{name:"Devstral Small 2507",params:24,q:{q4:14.3,q5:16.8,q6:19.4,q8:25.1},kv:0.22,quality:4,tags:"code, tool-use",hf:"https://huggingface.co/mistralai/Devstral-Small-2507_gguf"},
+{name:"Magistral Small 2509",params:24,q:{q4:14.3,q5:16.8,q6:19.4,q8:25.1},kv:0.22,quality:4,tags:"reasoning",hf:"https://huggingface.co/unsloth/Magistral-Small-2509-GGUF"},
+{name:"Gemma 3 27B",params:27,q:{q4:16.6,q5:19.2,q6:23.0,q8:28.8},kv:0.25,quality:4,tags:"multimodal",hf:"https://huggingface.co/bartowski/gemma-3-27b-it-GGUF"},
+{name:"Qwen3 32B",params:32,q:{q4:19.9,q5:23.1,q6:27.6,q8:34.1},kv:0.30,quality:5,tags:"general, reasoning",hf:"https://huggingface.co/Qwen/Qwen3-32B-GGUF"},
+{name:"Qwen2.5-Coder 32B",params:32,q:{q4:18.5,q5:21.5,q6:25.7,q8:32.0},kv:0.30,quality:5,tags:"code",hf:"https://huggingface.co/bartowski/Qwen2.5-Coder-32B-GGUF"},
+{name:"DeepSeek-R1-Distill-Qwen-32B",params:32,q:{q4:19.9,q5:23.1,q6:27.6,q8:34.1},kv:0.30,quality:5,tags:"reasoning",hf:"https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF"},
+{name:"Qwen3 30B-A3B",params:30,moe:true,active:3,q:{q4:18.6,q5:21.6,q8:32.5},kv:0.18,quality:4,tags:"MoE, reasoning, tool-use",hf:"https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF"},
+{name:"Qwen3-Coder 30B-A3B",params:30,moe:true,active:3,q:{q4:18.6,q5:21.6,q6:25.5,q8:32.5},kv:0.18,quality:4,tags:"MoE, code, tool-use, long-context",hf:"https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF"},
+{name:"gpt-oss-20b",params:21,moe:true,active:4,q:{q4:12.1,q8:20.5},kv:0.10,quality:4,tags:"MoE, reasoning, tool-use, long-context",hf:"https://huggingface.co/ggml-org/gpt-oss-20b-GGUF"},
+{name:"Muse Glimmer 1.5 30B",params:30,q:{q4:15.7,q5:19.2,q6:26.2,q8:29.6},kv:0.25,quality:4,tags:"general, multimodal, tool-use",hf:"https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF"},
+{name:"Gemma 4 26B-A4B",params:26,moe:true,active:4,q:{q4:17.0,q5:19.3,q6:22.9,q8:26.9},kv:0.18,quality:4,tags:"MoE, multimodal",hf:"https://huggingface.co/bartowski/google_gemma-4-26B-A4B-it-GGUF"},
+{name:"Gemma 4 31B",params:31,q:{q4:19.9,q5:22.6,q6:26.7,q8:32.6},kv:0.28,quality:5,tags:"general, multimodal",hf:"https://huggingface.co/bartowski/google_gemma-4-31B-it-GGUF"},
+{name:"Qwen3.6 27B",params:27,q:{q4:16.8,q5:19.5,q6:22.5,q8:28.6},kv:0.25,quality:5,tags:"general, code, multimodal, long-context",hf:"https://huggingface.co/unsloth/Qwen3.6-27B-GGUF"},
+{name:"Qwen3.8 27B",params:27,q:{q4:16.6,q5:19.9,q6:22.0,q8:29.0},kv:0.25,quality:5,tags:"general, code, multimodal, reasoning, long-context",hf:"https://huggingface.co/unsloth/Qwen3.8-27B-GGUF"},
+{name:"Qwen3.6 35B-A3B",params:35,moe:true,active:3,q:{q4:22.1,q5:26.5,q6:29.3,q8:36.9},kv:0.20,quality:5,tags:"MoE, code, multimodal, reasoning, tool-use",hf:"https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF"},
+{name:"Llama 3.3 70B",params:70,q:{q4:40.7,q5:47.0,q6:56.2,q8:71.6},kv:0.60,quality:5,tags:"general",hf:"https://huggingface.co/bartowski/Llama-3.3-70B-Instruct-GGUF"},
+{name:"Qwen3-Next 80B-A3B",params:80,moe:true,active:3,q:{q4:48.5,q5:56.8,q6:65.5,q8:84.8},kv:0.30,quality:5,tags:"MoE, general, long-context",hf:"https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct-GGUF"},
+{name:"Llama 4 Scout",params:107,moe:true,active:17,q:{q4:67.6,q5:79.3,q6:89.3,q8:113.4},kv:0.50,quality:4,tags:"MoE, multimodal, long-context",hf:"https://huggingface.co/bartowski/meta-llama_Llama-4-Scout-17B-16E-Instruct-GGUF"},
+{name:"gpt-oss-120b",params:117,moe:true,active:5,q:{q4:62.8,q5:62.9,q6:63.3,q8:63.4},kv:0.40,quality:5,tags:"MoE, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/gpt-oss-120b-GGUF"},
+{name:"Qwen3.5 122B-A10B",params:122,moe:true,active:10,q:{q4:76.5,q5:90.4,q6:101,q8:130},kv:0.50,quality:5,tags:"MoE, general, multimodal, reasoning",hf:"https://huggingface.co/unsloth/Qwen3.5-122B-A10B-GGUF"},
+{name:"Mistral Small 4 119B",params:119,moe:true,active:6,q:{q4:67.7,q5:85.0,q6:102.8,q8:126.5},kv:0.50,quality:5,tags:"MoE, general, multimodal, reasoning, tool-use, long-context",hf:"https://huggingface.co/bartowski/mistralai_Mistral-Small-4-119B-2603-GGUF"},
+{name:"Ling-3.0-flash",params:127,moe:true,active:18,q:{q4:77,q5:90.5,q6:105,q8:136},kv:0.55,quality:5,tags:"MoE, general, reasoning, long-context",hf:"https://huggingface.co/inclusionAI/Ling-3.0-flash-GGUF"},
+{name:"Mistral Medium 3.5 128B",params:128,q:{q4:73,q5:85,q6:102,q8:136},kv:0.55,quality:5,tags:"general, code, long-context",hf:"https://huggingface.co/unsloth/Mistral-Medium-3.5-128B-GGUF"},
+{name:"Llama 4 Maverick",params:400,moe:true,active:17,q:{q4:243,q5:285,q6:330,q8:425},kv:1.2,quality:5,tags:"MoE, multimodal, long-context",hf:"https://huggingface.co/unsloth/Llama-4-Maverick-17B-128E-Instruct-GGUF"},
+{name:"Qwen3 235B-A22B",params:235,moe:true,active:22,q:{q4:142,q5:165,q6:197,q8:250},kv:0.90,quality:5,tags:"MoE, general, reasoning, tool-use, long-context",hf:"https://huggingface.co/Qwen/Qwen3-235B-A22B-GGUF"},
+{name:"DeepSeek-V4.1-Flash",params:763,moe:true,active:40,q:{q4:233,q8:460},kv:1.8,quality:5,tags:"MoE, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF"},
+{name:"GLM-4.6",params:355,moe:true,active:32,q:{q4:201,q5:236,q6:273,q8:353},kv:1.5,quality:5,tags:"MoE, code, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/GLM-4.6-GGUF"},
+{name:"Qwen3-Coder 480B-A35B",params:480,moe:true,active:35,q:{q4:290,q5:340,q6:394,q8:510},kv:2.0,quality:5,tags:"MoE, code, tool-use, long-context",hf:"https://huggingface.co/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF"},
+{name:"DeepSeek-R1-0528",params:671,moe:true,active:37,q:{q4:404,q5:478,q6:552,q8:713},kv:2.2,quality:5,tags:"MoE, reasoning",hf:"https://huggingface.co/unsloth/DeepSeek-R1-0528-GGUF"},
+{name:"Muse Spark Open",params:816,moe:true,active:42,q:{q4:470,q8:872},kv:2.5,quality:5,tags:"MoE, multimodal, general",hf:"https://huggingface.co/ggml-org/Muse-Spark-Open-816B-A42B-GGUF"},
+{name:"Kimi-K2-Instruct-0905",params:1000,moe:true,active:32,q:{q4:545,q8:1050},kv:3.0,quality:5,tags:"MoE, code, tool-use, general",hf:"https://huggingface.co/unsloth/Kimi-K2-Instruct-0905-GGUF"},
+{name:"Qwen3.8 2.4T-A95B",params:2400,moe:true,active:95,q:{q4:1310,q8:2600},kv:6.0,quality:5,tags:"MoE, general, reasoning",hf:"https://huggingface.co/unsloth/Qwen3.8-2.4T-A95B-GGUF"},
+// --- r/LocalLLM additions (Beam sweep 2) ---
+{name:"Qwen4 35B-A3B",params:56,moe:true,active:3,q:{q4:35.2,q5:42.4,q6:50.9,q8:60},kv:0.30,quality:5,tags:"MoE, general, reasoning, multimodal, tool-use",hf:"https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF"},
+{name:"NemoChonk-Nano 95B-A7B",params:95,moe:true,active:7,q:{q4:53.4,q8:58},kv:0.50,quality:5,tags:"MoE, general, reasoning, multimodal",hf:"https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"},
+{name:"Inkling 2 Mini 26B",params:26,q:{q4:15.7,q5:18.2,q6:21.6,q8:27.3},kv:0.22,quality:4,tags:"general, reasoning",hf:"https://huggingface.co/ggml-org/Inkling-2-Mini-26B-GGUF"},
+{name:"Qwen3.8-Flash-Next 125B",params:125,q:{q4:111.3,q5:158.3,q8:188.2},kv:0.50,quality:5,tags:"general, reasoning, long-context",hf:"https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF"},
+{name:"Ornith-1.5-35B-A3B",params:35,moe:true,active:3,q:{q4:21.2,q5:24.7,q6:28.5,q8:36.9},kv:0.20,quality:5,tags:"MoE, code, reasoning, multimodal, tool-use",hf:"https://huggingface.co/AtomicChat/Ornith-1.5-35B-A3B-GGUF"},
+{name:"GLM-4.7-Flash 30B",params:30,moe:true,active:4,q:{q4:18.3,q5:21.4,q6:24.7,q8:31.8},kv:0.18,quality:5,tags:"MoE, code, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/GLM-4.7-Flash-GGUF"},
+{name:"Qwen3-Coder-Next 80B",params:80,moe:true,active:3,q:{q4:48.4,q5:56.7,q6:65.5,q8:84.8},kv:0.30,quality:5,tags:"MoE, code, tool-use, long-context",hf:"https://huggingface.co/unsloth/Qwen3-Coder-Next-80B-GGUF"},
+{name:"GLM-4.5-Air 110B",params:110,moe:true,active:12,q:{q4:73.0,q5:83.5,q6:99.0,q8:117.5},kv:0.50,quality:5,tags:"MoE, code, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/GLM-4.5-Air-GGUF"},
+{name:"MiniMax M2.1",params:230,moe:true,active:10,q:{q4:138,q5:161,q6:191,q8:243},kv:0.90,quality:5,tags:"MoE, code, agent, tool-use",hf:"https://huggingface.co/unsloth/MiniMax-M2.1-GGUF"},
+{name:"Nemotron Super 49B v1.5",params:50,q:{q4:30.2,q5:35,q6:41.5,q8:53},kv:0.25,quality:4,tags:"general, reasoning, tool-use",hf:"https://huggingface.co/unsloth/Nemotron-Super-49B-v1.5-GGUF"},
+{name:"LFM2.5-24B-A2B",params:24,moe:true,active:2,q:{q4:14.5,q5:17.0,q6:19.7,q8:25.5},kv:0.15,quality:4,tags:"MoE, general, tool-use",hf:"https://huggingface.co/LiquidAI/LFM2.5-24B-A2B-GGUF"},
+{name:"GLM-5.3-Flash 321B",params:321,moe:true,active:24,q:{q4:201,q8:341},kv:1.5,quality:5,tags:"MoE, code, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF"},
+{name:"Devstral Small 2 24B",params:24,q:{q4:14.3,q5:16.8,q6:19.4,q8:25.1},kv:0.22,quality:4,tags:"code, tool-use",hf:"https://huggingface.co/ggml-org/Devstral-Small-2-GGUF"},
+{name:"MiniCPM5-2B",params:3,q:{q4:1.56,q5:2.1,q6:2.5,q8:2.68},kv:0.03,quality:3,tags:"tiny/drafting, multilingual",hf:"https://huggingface.co/openbmb/MiniCPM5-2B-GGUF"},
+{name:"QwQ-32B",params:33,q:{q4:19.9,q5:23.3,q6:26.9,q8:34.8},kv:0.30,quality:5,tags:"reasoning",hf:"https://huggingface.co/Qwen/QwQ-32B-GGUF"},
+{name:"MiMo-V2.6-Distill-Qwen-9B",params:9,q:{q4:5.84,q5:6.3,q6:7.5,q8:9.55},kv:0.08,quality:4,tags:"reasoning, distill",hf:"https://huggingface.co/ggml-org/MiMo-V2.6-Distill-Qwen-9B-GGUF"},
+{name:"GLM-4.7",params:358,moe:true,active:32,q:{q4:201.6,q5:236.8,q6:274.2,q8:354.8},kv:1.5,quality:5,tags:"MoE, code, reasoning, tool-use, long-context",hf:"https://huggingface.co/unsloth/GLM-4.7-GGUF"},
+{name:"Kimi K3",params:2800,moe:true,active:48,q:{q4:1510,q8:1560},kv:5.0,quality:5,tags:"MoE, multimodal, code, tool-use",hf:"https://huggingface.co/unsloth/Kimi-K3-GGUF"},
+// --- r/LocalLLM wide sweep round 2 (Beam) ---
+{name:"Qwen2.5 7B",params:7,q:{q4:4.68,q5:5.44,q6:6.25,q8:8.10},kv:0.07,quality:3,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF"},
+{name:"Qwen2.5 14B",params:14,q:{q4:8.99,q5:10.51,q6:12.12,q8:15.70},kv:0.14,quality:4,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF"},
+{name:"Qwen2.5 32B",params:32,q:{q4:19.85,q5:23.26,q6:26.89,q8:34.82},kv:0.30,quality:4,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/Qwen2.5-32B-Instruct-GGUF"},
+{name:"Qwen2.5-Coder 7B",params:7,q:{q4:4.68,q5:5.44,q6:6.25,q8:8.10},kv:0.07,quality:3,tags:"code",hf:"https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF"},
+{name:"Qwen2.5 72B",params:72,q:{q4:47.42,q5:54.45,q6:64.35,q8:77.26},kv:0.60,quality:4,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/Qwen2.5-72B-Instruct-GGUF"},
+{name:"Llama 3 8B",params:8,q:{q4:4.92,q5:5.73,q6:6.60,q8:8.54},kv:0.08,quality:3,tags:"general",hf:"https://huggingface.co/bartowski/Meta-Llama-3-8B-Instruct-GGUF"},
+{name:"Llama 3 70B",params:70,q:{q4:42.52,q5:49.95,q6:57.89,q8:74.98},kv:0.60,quality:4,tags:"general",hf:"https://huggingface.co/bartowski/Meta-Llama-3-70B-Instruct-GGUF"},
+{name:"Llama 3.1 70B",params:70,q:{q4:42.52,q5:49.95,q6:57.89,q8:74.98},kv:0.60,quality:4,tags:"general, long-context",hf:"https://huggingface.co/bartowski/Meta-Llama-3.1-70B-Instruct-GGUF"},
+{name:"Llama 3.1 405B",params:405,q:{q4:245.73,q5:284,q6:336,q8:425},kv:1.0,quality:5,tags:"general, long-context",hf:"https://huggingface.co/wfby/Meta-Llama-3.1-405B-Instruct-GGUF"},
+{name:"Mistral 7B v0.3",params:7,q:{q4:4.37,q5:5.14,q6:5.95,q8:7.70},kv:0.07,quality:3,tags:"general",hf:"https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF"},
+{name:"Mixtral 8x7B",params:47,moe:true,active:13,q:{q4:26.44,q5:32.23,q6:38.38,q8:49.62},kv:0.20,quality:4,tags:"MoE, general, multilingual",hf:"https://huggingface.co/TheBloke/Mixtral-8x7B-Instruct-v0.1-GGUF"},
+{name:"Mixtral 8x22B",params:141,moe:true,active:39,q:{q4:85.60,q5:99.98,q6:115.54,q8:149.43},kv:0.50,quality:4,tags:"MoE, general, multilingual",hf:"https://huggingface.co/LiteLLMs/Mixtral-8x22B-Instruct-v0.1-GGUF"},
+{name:"Ministral 8B 2410",params:8,q:{q4:4.91,q5:5.72,q6:6.59,q8:8.53},kv:0.08,quality:4,tags:"general, long-context",hf:"https://huggingface.co/bartowski/Ministral-8B-Instruct-2410-GGUF"},
+{name:"Ministral 3B 2512",params:3,q:{q4:2.15,q5:2.47,q6:2.82,q8:3.65},kv:0.03,quality:3,tags:"tiny/drafting, general",hf:"https://huggingface.co/unsloth/Ministral-3-3B-Instruct-2512-GGUF"},
+{name:"Mistral Large 2411",params:123,q:{q4:73.22,q5:86.49,q6:100.59,q8:130.28},kv:0.55,quality:5,tags:"general, code, multilingual, long-context",hf:"https://huggingface.co/bartowski/Mistral-Large-Instruct-2411-GGUF"},
+{name:"Command R+",params:104,q:{q4:62.76,q5:73.64,q6:86.3,q8:109.2},kv:0.45,quality:4,tags:"general, tool-use, multilingual",hf:"https://huggingface.co/bartowski/c4ai-command-r-plus-GGUF"},
+{name:"DeepSeek-V3",params:671,moe:true,active:37,q:{q4:404.43,q5:475.40,q6:550.80,q8:713.29},kv:2.2,quality:5,tags:"MoE, general",hf:"https://huggingface.co/unsloth/DeepSeek-V3-GGUF"},
+{name:"DeepSeek-R1",params:671,moe:true,active:37,q:{q4:404.43,q5:475.40,q6:550.80,q8:713.29},kv:2.2,quality:5,tags:"MoE, reasoning",hf:"https://huggingface.co/unsloth/DeepSeek-R1-GGUF"},
+{name:"DeepSeek-V3.1",params:671,moe:true,active:37,q:{q4:405.40,q5:476.16,q6:551.31,q8:713.29},kv:2.2,quality:5,tags:"MoE, general, reasoning, tool-use",hf:"https://huggingface.co/unsloth/DeepSeek-V3.1-GGUF"},
+{name:"DeepSeek-R1-Distill-Llama-8B",params:8,q:{q4:4.92,q5:5.73,q6:6.60,q8:8.54},kv:0.08,quality:4,tags:"reasoning, distill",hf:"https://huggingface.co/bartowski/DeepSeek-R1-Distill-Llama-8B-GGUF"},
+{name:"DeepSeek-R1-Distill-Qwen-1.5B",params:1.5,q:{q4:1.12,q5:1.29,q6:1.46,q8:1.89},kv:0.02,quality:3,tags:"reasoning, distill, tiny/drafting",hf:"https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF"},
+{name:"DeepSeek-R1-Distill-Qwen-7B",params:7,q:{q4:4.68,q5:5.44,q6:6.25,q8:8.10},kv:0.07,quality:4,tags:"reasoning, distill",hf:"https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF"},
+{name:"DeepSeek-R1-Distill-Llama-70B",params:70,q:{q4:42.52,q5:49.95,q6:57.89,q8:74.98},kv:0.60,quality:4,tags:"reasoning, distill",hf:"https://huggingface.co/bartowski/DeepSeek-R1-Distill-Llama-70B-GGUF"},
+{name:"Gemma 2 2B",params:2,q:{q4:1.71,q5:1.92,q6:2.15,q8:2.78},kv:0.02,quality:2,tags:"tiny/drafting, multilingual",hf:"https://huggingface.co/bartowski/gemma-2-2b-it-GGUF"},
+{name:"Gemma 2 9B",params:9,q:{q4:5.76,q5:6.65,q6:7.59,q8:9.83},kv:0.09,quality:3,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/gemma-2-9b-it-GGUF"},
+{name:"Gemma 2 27B",params:27,q:{q4:16.65,q5:19.41,q6:22.34,q8:28.94},kv:0.25,quality:4,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/gemma-2-27b-it-GGUF"},
+{name:"Gemma 3n E4B",params:8,q:{q4:4.54,q5:5.02,q6:6.27,q8:7.35},kv:0.06,quality:3,tags:"multimodal, tiny/drafting",hf:"https://huggingface.co/unsloth/gemma-3n-E4B-it-GGUF"},
+{name:"Yi 1.5 9B",params:9,q:{q4:5.33,q5:6.26,q6:7.25,q8:9.38},kv:0.09,quality:3,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/Yi-1.5-9B-Chat-GGUF"},
+{name:"Yi 1.5 34B",params:34,q:{q4:20.66,q5:24.32,q6:28.21,q8:36.54},kv:0.30,quality:4,tags:"general, multilingual",hf:"https://huggingface.co/bartowski/Yi-1.5-34B-Chat-GGUF"},
+{name:"EXAONE 4.0 32B",params:32,q:{q4:19.34,q5:22.70,q6:26.26,q8:34.01},kv:0.30,quality:4,tags:"general, multilingual, tool-use",hf:"https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-32B-GGUF"},
+{name:"Granite 3.3 8B",params:8,q:{q4:4.94,q5:5.80,q6:6.71,q8:8.68},kv:0.08,quality:3,tags:"general, tool-use",hf:"https://huggingface.co/ibm-granite/granite-3.3-8b-instruct-GGUF"},
+{name:"GLM-4.5",params:355,moe:true,active:32,q:{q4:216.46,q5:254.25,q6:294.37,q8:380.97},kv:1.5,quality:5,tags:"MoE, reasoning, tool-use",hf:"https://huggingface.co/unsloth/GLM-4.5-GGUF"},
+{name:"Hunyuan-A13B",params:80,moe:true,active:13,q:{q4:48.78,q5:56,q6:66.4,q8:85.45},kv:0.30,quality:4,tags:"MoE, reasoning, tool-use",hf:"https://huggingface.co/tencent/Hunyuan-A13B-Instruct-GGUF"},
+{name:"MiniCPM4-8B",params:8,q:{q4:4.97,q5:5.6,q6:6.64,q8:8.4},kv:0.08,quality:3,tags:"general, long-context, tool-use",hf:"https://huggingface.co/openbmb/MiniCPM4-8B-GGUF"},
+{name:"Qwen3 30B-A3B Instruct 2507",params:30,moe:true,active:3,q:{q4:18.56,q5:21.73,q6:25.09,q8:32.48},kv:0.18,quality:4,tags:"MoE, general, tool-use",hf:"https://huggingface.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF"},
+{name:"Qwen3 235B-A22B Instruct 2507",params:235,moe:true,active:22,q:{q4:142.15,q5:166.81,q6:193.02,q8:249.94},kv:0.90,quality:5,tags:"MoE, general, reasoning, tool-use",hf:"https://huggingface.co/unsloth/Qwen3-235B-A22B-Instruct-2507-GGUF"},
+{name:"Phi-4-reasoning",params:14,q:{q4:9.05,q5:10.60,q6:12.03,q8:15.58},kv:0.14,quality:4,tags:"reasoning",hf:"https://huggingface.co/unsloth/Phi-4-reasoning-GGUF"},
+{name:"Kimi-Linear-48B-A3B",params:48,moe:true,active:3,q:{q4:30.06,q5:35.10,q6:40.46,q8:52.25},kv:0.20,quality:4,tags:"MoE, general, long-context",hf:"https://huggingface.co/bartowski/moonshotai_Kimi-Linear-48B-A3B-Instruct-GGUF"},
+{name:"MiniMax-M2",params:230,moe:true,active:10,q:{q4:138.34,q5:162.30,q6:187.76,q8:243.14},kv:0.90,quality:5,tags:"MoE, agent, tool-use",hf:"https://huggingface.co/unsloth/MiniMax-M2-GGUF"},
+{name:"Midnight-Miqu 70B",params:70,q:{q4:41.42,q5:48.75,q6:58.1,q8:73.5},kv:0.60,quality:4,tags:"general",hf:"https://huggingface.co/ooooz/midnight-miqu-70b-v1.0-GGUF"},
+{name:"Stheno 3.1 8B",params:8,q:{q4:4.92,q5:5.73,q6:6.60,q8:8.54},kv:0.08,quality:3,tags:"general",hf:"https://huggingface.co/mradermacher/L3-8B-Stheno-v3.1-GGUF"},
+];
+/* Catalog: 118 models — 59 swept from Hugging Face + 18 r/LocalLLM + 41 wide-sweep round 2 (Beam Contributor, 2026-12-31).
+   Sizes from verified HF quant tables; ~15 entries estimated via the 0.60/0.70/0.83/1.05 GB-per-B rule.
+   Exclusions: no Llama 5, no DeepSeek R2, no Phi-5, no SmolLM4; vision-only/embedding repos out of scope. */
+const QUANTS=["q8","q6","q5","q4"]; // best quality first
+const QUANT_LABEL={q8:"Q8_0",q6:"Q6_K",q5:"Q5_K_M",q4:"Q4_K_M"};
+
+/* ---------------- helpers ---------------- */
+const $=id=>document.getElementById(id);
+const norm=s=>(s||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+function findGpu(q){
+  const n=norm(q); if(!n) return null;
+  for(const g of GPUS) if(norm(g[0])===n) return g;
+  // Vendor-token-stripped substring match. Score: prefix relationship first, then closest
+  // length, then shortest name — keeps "4080" -> RTX 4080 (not Super), "RX 7900 XTX" -> XTX
+  // (not XT), "GeForce RTX 4080" -> 4080, "RTX 4080 Laptop" -> 4080.
+  const strip=s=>s.replace(/\b(nvidia|geforce|radeon|amd|intel|arc|rtx|gtx)\b/g," ").replace(/\s+/g," ").trim();
+  const ns=strip(n).replace(/\s+/g,"");
+  let best=null;
+  for(const g of GPUS){
+    const gn=strip(norm(g[0])).replace(/\s+/g,"");
+    if(!gn||!(gn.includes(ns)||ns.includes(gn))) continue;
+    const pref=(gn.startsWith(ns)||ns.startsWith(gn))?0:1;
+    const d=Math.abs(gn.length-ns.length);
+    if(!best||pref<best.pref||(pref===best.pref&&(d<best.d||(d===best.d&&gn.length<best.gn.length)))) best={pref,d,gn,g};
+  }
+  return best?best.g:null;
+}
+function stars(q){ return "★".repeat(q)+"☆".repeat(5-q); }
+function fmt(n){ return (Math.round(n*10)/10).toString(); }
+
+/* ---------------- hardware model ---------------- */
+function readHw(){
+  const os=$("in-os").value;
+  const g=findGpu($("in-gpu").value);
+  const r0=parseFloat($("in-ram").value);
+  const ram=Number.isFinite(r0)?Math.max(4,r0):32;
+  const c0=parseInt($("in-gpu-count").value,10);
+  let count=Number.isFinite(c0)?Math.min(8,Math.max(1,c0)):1;
+  const ctxRaw=parseInt($("in-ctx").value,10);
+  const ctx=Number.isFinite(ctxRaw)?ctxRaw:16;
+  const cpu=$("in-cpu").value.trim();
+  const vendor=g?g[3]:"none";
+  const vramPer=g?g[1]:0, bw=g?g[2]:0, arch=g?g[4]:"-";
+  let usable, unified=false;
+  if(vendor==="apple"){
+    unified=true;
+    const mem=Math.min(vramPer||999,ram);
+    usable=mem*0.75; // Metal default headroom
+  }else if(vendor==="intel"&&vramPer===0){
+    unified=true; // Core Ultra iGPU shares system RAM
+    usable=ram*0.75;
+  }else if(vendor==="none"){
+    usable=ram*0.7; // CPU-only: leave room for OS + apps
+  }else{
+    const overhead=os==="windows"?1.0:0.5; // WDDM/display reservation
+    usable=Math.max(1,vramPer*count-overhead);
+  }
+  if(unified) count=1; // one SoC / shared pool — not N independent cards
+  const offloadBudget=vendor==="none"?0:Math.min(ram*0.6,48); // system RAM usable for layer offload
+  return {os,vendor,vramPer,bw,arch,count,ram,ctx,cpu,usable,unified,offloadBudget,
+    gpuName:g?g[0]:"(no discrete GPU)"};
+}
+
+/* ---------------- engines ---------------- */
+function buildEngines(hw){
+  const e=[];
+  if(hw.vendor==="nvidia"){
+    e.push({tier:"best",name:"LM Studio (llama.cpp underneath)",
+      pros:["Easiest path on Windows: search, download, chat, and an OpenAI-compatible server in one app",
+            "Detects your VRAM and suggests quantizations; GPU-offload slider is exposed in the UI",
+            "GGUF ecosystem = widest model choice"],
+      cons:["A click-layer over llama.cpp; hand-tuned flags need the CLI",
+            "Occasionally lags a day or two behind new model releases"],
+      hint:"Install LM Studio → search the model name from the plan below → pick the recommended quant → set GPU offload to max."});
+    e.push({tier:"alt",name:"Ollama",
+      pros:["One command to run and serve: ollama run qwen3:14b",
+            "Auto-manages models; API at localhost:11434 for scripts and agents"],
+      cons:["Fewer quantization and flag knobs than raw llama.cpp",
+            "Tag names differ from HuggingFace file names"],
+      hint:"ollama pull qwen3:14b && ollama run qwen3:14b"});
+    if(hw.usable>=12) e.push({tier:"niche",name:"exllamav2 / TabbyAPI",
+      pros:["Fastest dense-model decode on NVIDIA — often 1.3–1.6x llama.cpp",
+            "Good payoff for 24B–70B models when VRAM allows"],
+      cons:["Windows setup friction (Python env, CUDA wheels)","Model and quant support lags GGUF"],
+      hint:"Worth it when you want maximum speed on a dense model and tolerate setup."});
+    if(hw.os==="linux"&&hw.usable>=24) e.push({tier:"niche",name:"vLLM",
+      pros:["Best throughput when serving many concurrent users","PagedAttention; tensor-parallel across GPUs"],
+      cons:["Practically Linux + NVIDIA only","Heavy to set up; wants large VRAM"],
+      hint:"Only for serving, not single-user chat."});
+    if(hw.arch==="Blackwell"||hw.arch==="Ada"||hw.arch==="Ampere"){
+      const fork=hw.arch==="Blackwell"?"Basalt (native)":hw.arch==="Ada"?"Basalt-Ada fork":"Basalt-Ampere fork";
+      const repo=hw.arch==="Blackwell"?"basaltllm.com/engine":hw.arch==="Ada"?"github.com/KurrynDev13/Basalt-Ada — sm_89, RTX 40 series":"github.com/dunkman/Basalt-Ampere — sm_86/80, RTX 30 series";
+      e.push({tier:"niche",name:fork,
+        pros:["MoE experts that don't fit VRAM spill to system RAM then NVMe — big MoE models stay fast",
+              "Elastic VRAM KV cache, speculative drafting, OpenAI- and Anthropic-compatible API",
+              "MIT licensed; Linux + Windows x64"],
+        cons:[hw.arch==="Blackwell"?"Younger ecosystem than llama.cpp":"Community fork of Blackwell-native Basalt — updates lag upstream",
+              "Tuned around the Qwen3.8/Qwen4 MoE family; dense models see less gain"],
+        hint:repo});
+    }
+    e.push({tier:"skip",name:"MLX",why:"Apple Silicon only."});
+  }else if(hw.vendor==="amd"){
+    e.push({tier:"best",name:"LM Studio (Vulkan or ROCm backend)",
+      pros:["Works out of the box on Windows via Vulkan; ROCm on Linux for extra speed",
+            "GUI + server, GGUF quant choice and offload controls"],
+      cons:["Vulkan is a few percent slower than CUDA equivalents",
+            "ROCm support varies by card and OS generation"],
+      hint:"Install LM Studio; if decode feels slow on Linux, switch the runtime to ROCm."});
+    e.push({tier:"alt",name:"Ollama",
+      pros:["One-command runs and an easy API","Auto-manages models"],
+      cons:["Same reduced knob set as everywhere","ROCm builds can lag for newer cards"],
+      hint:"ollama pull qwen3:14b && ollama run qwen3:14b"});
+    e.push({tier:"niche",name:"llama.cpp direct (Vulkan)",
+      pros:["Maximum control: threads, batch, flash-attn, per-layer offload"],
+      cons:["CLI-only; you own every flag"],
+      hint:"llama-cli -m model.gguf -ngl 99 -c 16384 --flash-attn"});
+    e.push({tier:"niche",name:"Radiance",
+      pros:["AMD-native inference server — decode measured at 1.6–1.8x llama.cpp on RDNA 4",
+            "Built for AMD GPUs; own quantization format (.rad) tuned for the hardware",
+            "Community fork loads GGUF directly if you'd rather not convert"],
+      cons:["Young project; setup and tooling thinner than llama.cpp's",
+            "Native .rad models are separate downloads"],
+      hint:"codeberg.org/StillDeadcode/radiance — use when decode speed matters most on RDNA 3/4"});
+    e.push({tier:"niche",name:"Basalt / Caldera (MoE-friendly)",
+      pros:["Basalt keeps MoE experts that don't fit VRAM in system RAM — big MoE models stay fast",
+            "Caldera is the RDNA 2–4 HIP/ROCm port; OpenAI-compatible API",
+            "MIT licensed; Linux + Windows"],
+      cons:["Upstream Basalt is Blackwell-native; AMD support lives in forks (Caldera, basalt-rdna3)",
+            "Younger ecosystem, fewer models out of the box"],
+      hint:"github.com/yassinsolim/caldera — best payoff on MoE models like Qwen3 30B-A3B"});
+    e.push({tier:"skip",name:"exllamav2 / vLLM",why:"exllamav2 is CUDA-only; vLLM runs on ROCm but is serving-oriented, not single-user."});
+  }else if(hw.vendor==="apple"){
+    e.push({tier:"best",name:"LM Studio (MLX engine)",
+      pros:["MLX is the fastest runtime family on Apple Silicon",
+            "GUI + OpenAI-compatible server; auto-detects unified memory"],
+      cons:["MLX model coverage trails GGUF slightly"],
+      hint:"Install LM Studio, pick an MLX build of the recommended model when offered."});
+    e.push({tier:"alt",name:"Ollama (Metal)",
+      pros:["Simplest install; solid Metal acceleration","Easy API for local agents"],
+      cons:["Slower than MLX on the same hardware"],
+      hint:"ollama run qwen3:14b"});
+    e.push({tier:"niche",name:"MLX CLI / llama.cpp Metal",
+      pros:["Full control; mlx_lm.server gives a quick OpenAI endpoint"],
+      cons:["Command-line setup"],
+      hint:"pip install mlx-lm && mlx_lm.server --model mlx-community/Qwen3-14B-4bit"});
+    e.push({tier:"skip",name:"exllamav2 / vLLM",why:"No Apple Silicon support."});
+  }else if(hw.vendor==="intel"){
+    e.push({tier:"best",name:"Ollama + IPEX-LLM",
+      pros:["Intel's optimized backend for Arc and Core Ultra iGPU (XMX matrix engines)",
+            "Measured 56–89 tok/s on 7–8B quants for Arc B580",
+            "One command to run and serve; API at localhost:11434"],
+      cons:["IPEX-LLM builds lag upstream Ollama releases",
+            "Model coverage narrower than plain GGUF-via-llama.cpp"],
+      hint:"Install the IPEX-LLM-enabled Ollama build for your OS, then ollama run qwen3:14b"});
+    e.push({tier:"alt",name:"LM Studio (Vulkan)",
+      pros:["Vulkan backend runs on any Intel GPU, no special build needed",
+            "GUI + server, easy quant and offload control"],
+      cons:["Slower than IPEX-LLM on discrete Arc"],
+      hint:"LM Studio → settings → runtime → Vulkan"});
+    e.push({tier:"niche",name:"llama.cpp SYCL / Vulkan",
+      pros:["SYCL (oneAPI) targets Arc XMX directly; Vulkan as universal fallback",
+            "Full flag control: threads, batch, flash-attn, offload"],
+      cons:["You build it against oneAPI — more setup than Ollama"],
+      hint:"cmake -DGGML_SYCL=ON … then llama-cli -m model.gguf -ngl 99 -c 16384"});
+    if(!hw.unified) e.push({tier:"niche",name:"vLLM (XPU)",
+      pros:["Serving throughput on Intel GPUs via the IPEX-LLM XPU backend"],
+      cons:["Setup-heavy; single-user chat doesn't need it"],
+      hint:"For serving multiple users, not desktop use."});
+    e.push({tier:"skip",name:"exllamav2 / MLX",why:"exllamav2 is CUDA-only; MLX is Apple-only."});
+  }else{
+    e.push({tier:"best",name:"Ollama (CPU)",
+      pros:["Simplest CPU path; auto-downloads and serves",
+            "Fine for 1B–8B models and MoE models with few active params"],
+      cons:["Decode speed is memory-bandwidth-bound — expect single-digit to low-double-digit tok/s"],
+      hint:"ollama run qwen3:4b"});
+    e.push({tier:"alt",name:"llama.cpp direct",
+      pros:["Thread and batch control; can pin threads to CCDs"],
+      cons:["CLI-only"],
+      hint:"llama-cli -m model.gguf -t <physical-cores> -c 8192"});
+    e.push({tier:"skip",name:"exllamav2 / vLLM / MLX",why:"Need a supported accelerator."});
+  }
+  return e;
+}
+
+/* ---------------- speed estimate ---------------- */
+function estSpeed(m,qKey,hw){
+  const size=m.q[qKey];
+  let readSize=size;
+  if(m.moe) readSize=m.active*(m.q[qKey]/m.params); // only active experts read per token
+  const ramBw=50; // conservative DDR5 dual-channel estimate for offload
+  if(hw.vendor==="none"){
+    return 0.55*ramBw/readSize;
+  }
+  if(hw.unified){
+    return 0.65*hw.bw/readSize;
+  }
+  const eff=hw.vendor==="intel"?0.6:0.72;
+  const total=size+1.0;
+  const gpuFrac=Math.min(1,hw.usable/total);
+  // Row/tensor split spreads each layer's reads across all GPUs — decode scales ~linearly with count.
+  // Time-weighted offload: each token reads gpuFrac of the weights from VRAM and the rest from RAM,
+  // so tok/s = 1 / (t_vram + t_ram) — adding the two rates instead overstated it badly.
+  const t=(readSize*gpuFrac)/(eff*hw.bw*hw.count)+(readSize*(1-gpuFrac))/ramBw;
+  return t>0?1/t:0;
+}
+
+/* ---------------- models ---------------- */
+function buildModels(hw){
+  const fits=[],offload=[],big=[];
+  for(const m of MODELS){
+    const kv=m.kv*hw.ctx;
+    let chosen=null,tier=null;
+    for(const q of QUANTS){
+      if(m.q[q]==null) continue;
+      if(m.q[q]+kv+1.0<=hw.usable){ chosen=q; tier="fits"; break; }
+    }
+    if(!chosen&&m.q.q4+kv+1.0<=hw.usable+hw.offloadBudget){ chosen="q4"; tier="offload"; }
+    if(!chosen){ tier="big"; }
+    const row={m,quant:chosen,tier,kv};
+    if(tier==="fits") fits.push(row);
+    else if(tier==="offload") offload.push(row);
+    else big.push(row);
+  }
+  const byQ=(a,b)=>b.m.quality-a.m.quality||b.m.params-a.m.params;
+  fits.sort(byQ); offload.sort(byQ); big.sort(byQ);
+  return {fits,offload,big};
+}
+function engineFor(hw,row){
+  const m=row.m;
+  if(hw.vendor==="apple") return "MLX (LM Studio) or llama.cpp Metal";
+  if(hw.vendor==="amd") return "llama.cpp Vulkan via LM Studio / Ollama — Radiance or Caldera for 1.6–1.8x decode";
+  if(hw.vendor==="intel") return hw.unified?"Ollama + IPEX-LLM (shared RAM) or LM Studio Vulkan":"Ollama + IPEX-LLM or LM Studio (Vulkan)";
+  if(hw.vendor==="none") return "Ollama / llama.cpp CPU";
+  let s="llama.cpp family (LM Studio / Ollama)";
+  if(!m.moe&&hw.usable>=16&&m.q[row.quant]>=9) s+=" — exllamav2 for ~1.4x speed";
+  return s;
+}
+function configFor(hw,row){
+  const m=row.m,ctx=hw.ctx*1024;
+  const split=hw.count>1?" --split-mode row":"";
+  if(row.tier==="offload")
+    return `-ngl <layers that fit> -c ${ctx} --flash-attn on${split}  (rest of weights in RAM)`;
+  if(hw.vendor==="apple") return `mlx: 4-bit, --max-tokens ok; llama.cpp: -ngl 99 -c ${ctx}`;
+  if(hw.vendor==="none") return `-t <physical cores> -c ${Math.min(ctx,8192)}`;
+  return `-ngl 99 -c ${ctx} --flash-attn on${split}`;
+}
+
+/* ---------------- render ---------------- */
+function render(){
+  const hw=readHw();
+  const memWord=hw.vendor==="none"?"RAM":"VRAM"; // CPU-only rigs budget system RAM, not VRAM
+  // summary
+  const parts=[];
+  if(hw.vendor!=="none") parts.push(`<b>${esc(hw.gpuName)}</b>${hw.count>1?" x"+hw.count:""} — ${fmt(hw.vramPer)} GB VRAM @ ${fmt(hw.bw)} GB/s (${hw.arch})`);
+  else parts.push("<b>No discrete GPU</b> — CPU only");
+  parts.push(`<b>${fmt(hw.ram)} GB RAM</b>`);
+  parts.push(hw.os);
+  if(hw.cpu) parts.push(esc(hw.cpu));
+  parts.push(`${hw.ctx}K context`);
+  parts.push(`usable ${memWord} ≈ <b>${fmt(hw.usable)} GB</b>`);
+  $("hw-summary").innerHTML=parts.join(" · ");
+
+  // engines
+  const eng=$("engine-list"); eng.innerHTML="";
+  const tierLabel={best:"Best fit",alt:"Strong alternative",niche:"Worth it if…",skip:"Skip on this rig"};
+  for(const e of buildEngines(hw)){
+    const d=document.createElement("div"); d.className="card";
+    let html=`<h3><span class="tier ${e.tier}">${tierLabel[e.tier]}</span>${e.name}</h3>`;
+    if(e.why){ html+=`<div class="muted" style="font-size:13px">${e.why}</div>`; }
+    else{
+      html+=`<ul class="pros">${e.pros.map(p=>`<li>${p}</li>`).join("")}</ul>`;
+      html+=`<ul class="cons">${e.cons.map(c=>`<li>${c}</li>`).join("")}</ul>`;
+      html+=`<div class="hint">${e.hint}</div>`;
+    }
+    d.innerHTML=html; eng.appendChild(d);
+  }
+
+  // models
+  const ml=$("model-list"); ml.innerHTML="";
+  const built=buildModels(hw);
+  const sections=[
+    ["Fits in "+memWord+" — full speed",built.fits,"fits"],
+    ["Fits with CPU offload — slower but works",built.offload,"offload"],
+    ["Too big for this rig",built.big,"big"],
+  ];
+  for(const [title,rows,cls] of sections){
+    if(!rows.length) continue;
+    const h=document.createElement("h3");
+    h.style.cssText="font-size:14px;margin:16px 0 8px;color:var(--muted)";
+    h.textContent=`${title} (${rows.length})`;
+    ml.appendChild(h);
+    for(const row of rows){
+      const m=row.m;
+      const d=document.createElement("div"); d.className="mrow";
+      const speed=row.quant?estSpeed(m,row.quant,hw):null;
+      const sizeTxt=row.quant?`${QUANT_LABEL[row.quant]} ≈ ${fmt(m.q[row.quant])} GB weights + ${fmt(row.kv)} GB KV @ ${hw.ctx}K`:"—";
+      d.innerHTML=
+        `<span class="tier ${cls}">${cls==="fits"?"fits":cls==="offload"?"offload":"too big"}</span>`+
+        `<span class="mname">${m.name}</span><span class="stars" title="quality">${stars(m.quality)}</span>`+
+        `<span class="meta">${sizeTxt}</span>`+
+        `<span class="meta">engine: ${engineFor(hw,row)}</span>`+
+        (speed?`<span class="meta">≈ ${Math.round(speed)} tok/s</span>`:"")+
+        `<span class="cfg">${configFor(hw,row)}</span>`+
+        `<span class="meta muted">${m.tags} · <a href="${m.hf}" style="color:var(--accent)">GGUF</a></span>`;
+      ml.appendChild(d);
+    }
+  }
+
+  // info
+  const info=$("info-body");
+  const top=built.fits[0]||built.offload[0];
+  let html="";
+  if(top){
+    const m=top.m,kv=top.kv;
+    html+=`<b>Memory budget for ${m.name} (${top.quant?QUANT_LABEL[top.quant]:"q4"})</b>: `;
+    html+=`${fmt(m.q[top.quant||"q4"])} GB weights + ${fmt(kv)} GB KV cache + ~1 GB runtime overhead `;
+    html+=`≈ ${fmt(m.q[top.quant||"q4"]+kv+1)} GB against ${fmt(hw.usable)} GB usable`+
+      (top.tier==="offload"?" — the remainder spills into system RAM, which is why it is slower.":".")+"<br><br>";
+  }
+  html+="<b>Speed is memory-bandwidth-bound.</b> Decode tok/s ≈ runtime efficiency × bandwidth ÷ bytes read per token. ";
+  html+="Your GPU reads "+fmt(hw.bw)+" GB/s; a model that does not fit is read partly from RAM (~50 GB/s), which is why offloaded models crawl.<br><br>";
+  html+="<b>Tips</b><ul>";
+  html+="<li><b>Flash attention</b> on (<code>--flash-attn on</code> in llama.cpp, default in LM Studio/Ollama) — cuts KV memory and speeds prefill.</li>";
+  html+="<li><b>KV cache quantization</b> (q8) halves KV memory — cheap way to double context on tight rigs.</li>";
+  if(MODELS.some(m=>m.moe)) html+="<li><b>MoE models</b> (Qwen3 30B-A3B) only activate ~3B params per token: they run far faster than their file size suggests, and offloading experts to RAM hurts less.</li>";
+  html+="<li><b>Context vs speed</b>: every extra 1K tokens adds KV reads; 16K is the sane default, 64K+ only when you need it.</li>";
+  if(hw.os==="windows") html+="<li><b>Windows</b> reserves ~0.5–1 GB VRAM for the display; leave headroom or run without a monitor attached.</li>";
+  if(hw.os==="linux") html+="<li><b>Linux</b> gives you nearly all VRAM and slightly faster prefill than Windows on the same card.</li>";
+  if(hw.vendor==="amd") html+="<li><b>AMD speed</b>: on RDNA 4, ROCm beats Vulkan for K-quant prompt processing (~1.7–2.1x); Radiance and Caldera/Basalt push decode another 1.6–1.8x past llama.cpp.</li>";
+  if(hw.vendor==="intel") html+="<li><b>Intel</b>: IPEX-LLM unlocks the XMX matrix engines on Arc — the fastest path; Vulkan is the universal fallback. Core Ultra iGPU shares system RAM, so budget it like a unified-memory machine.</li>";
+  if(["Pascal","Turing","RDNA 1","Polaris"].includes(hw.arch)) html+="<li><b>Older GPU</b>: llama.cpp and Ollama still run on Pascal / Turing / Polaris / RDNA 1 via CUDA or Vulkan; ROCm dropped official support for the oldest AMD cards, and there's no FP8 — stick to K-quants.</li>";
+  if(hw.arch==="Ada"||hw.arch==="Ampere") html+="<li><b>Basalt forks</b>: Basalt-Ada (RTX 40, sm_89) and Basalt-Ampere (RTX 30, sm_86/80) bring the Blackwell engine's MoE-experts-in-RAM trick to your card — worth trying on Qwen3 30B-A3B-class models.</li>";
+  if(hw.count>1) html+=`<li><b>${hw.count} GPUs</b>: use row/tensor split (<code>--split-mode row</code> in llama.cpp; exllamav2 and vLLM split by default) — decode scales close to linearly with card count. Layer split only fits bigger models; it doesn't make them faster.</li>`;
+  if(hw.unified) html+="<li><b>macOS</b> shares one memory pool; ~75% is the safe GPU budget, the rest feeds the OS and apps.</li>";
+  if(hw.cpu) html+=`<li><b>CPU (${esc(hw.cpu)})</b> matters for prompt processing (prefill) and for any layers you offload to RAM.</li>`;
+  html+="<li>Download quants from the GGUF links above (bartowski / unsloth / official repos all work).</li>";
+  html+="</ul>";
+  info.innerHTML=html;
+  window.__lastPlan={hw,built};
+}
+
+/* ---------------- report / share ---------------- */
+function buildReport(){
+  const {hw,built}=window.__lastPlan;
+  const memWord=hw.vendor==="none"?"RAM":"VRAM";
+  const L=[];
+  L.push(`# Local LLM setup plan`);
+  L.push(`Rig: ${hw.gpuName}${hw.count>1?" x"+hw.count:""} (${fmt(hw.vramPer)} GB @ ${fmt(hw.bw)} GB/s), ${fmt(hw.ram)} GB RAM, ${hw.os}${hw.cpu?", "+hw.cpu:""}, ${hw.ctx}K context. Usable ${memWord} ≈ ${fmt(hw.usable)} GB.`);
+  L.push(`\n## Engines`);
+  const tierLabel={best:"Best fit",alt:"Strong alternative",niche:"Worth it if…",skip:"Skip"};
+  for(const e of buildEngines(hw)) L.push(`- [${tierLabel[e.tier]}] ${e.name}${e.why?" — "+e.why:""}`);
+  L.push(`\n## Models`);
+  for(const [title,rows] of [["Fits in "+memWord,built.fits],["With CPU offload",built.offload],["Too big",built.big]]){
+    if(!rows.length) continue;
+    L.push(`### ${title}`);
+    for(const r of rows){
+      const sp=r.quant?Math.round(estSpeed(r.m,r.quant,hw)):null;
+      L.push(`- ${r.m.name} — ${r.quant?QUANT_LABEL[r.quant]:"—"}, ${engineFor(hw,r)}, ${configFor(hw,r)}${sp?", ≈"+sp+" tok/s":""}`);
+    }
+  }
+  return L.join("\n");
+}
+function writeHash(){
+  const hw=readHw();
+  const p=new URLSearchParams();
+  p.set("gpu",$("in-gpu").value); p.set("n",hw.count); p.set("ram",hw.ram);
+  p.set("os",hw.os); p.set("ctx",hw.ctx); if(hw.cpu)p.set("cpu",hw.cpu);
+  history.replaceState(null,"","#"+p.toString());
+}
+function readHash(){
+  const h=location.hash.replace(/^#/,""); if(!h) return;
+  const p=new URLSearchParams(h);
+  // Validate everything from the URL — a crafted hash must not inject markup or NaN the math.
+  const put=(id,v,max)=>{ if(v!=null&&v.length<=max) $(id).value=v; };
+  put("in-gpu",p.get("gpu"),80);
+  put("in-cpu",p.get("cpu"),80);
+  const n=parseInt(p.get("n"),10); if(Number.isFinite(n)&&n>=1&&n<=8) $("in-gpu-count").value=n;
+  const r=parseFloat(p.get("ram")); if(Number.isFinite(r)&&r>=4&&r<=2048) $("in-ram").value=r;
+  const os=p.get("os"); if(os&&["windows","macos","linux"].includes(os)) $("in-os").value=os;
+  const c=parseInt(p.get("ctx"),10); if(Number.isFinite(c)&&c>=1&&c<=256) $("in-ctx").value=c;
+}
+
+/* ---------------- hardware detection (best effort) ---------------- */
+function detectHardware(){
+  const notes=[];
+  const plat=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||"";
+  if(/win/i.test(plat)){$("in-os").value="windows";notes.push("Windows");}
+  else if(/mac/i.test(plat)){$("in-os").value="macos";notes.push("macOS");}
+  else if(/linux/i.test(plat)){$("in-os").value="linux";notes.push("Linux");}
+  let renderer="";
+  try{
+    const cv=document.createElement("canvas");
+    const gl=cv.getContext("webgl")||cv.getContext("experimental-webgl");
+    const ext=gl&&gl.getExtension("WEBGL_debug_renderer_info");
+    if(ext)renderer=String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||"");
+  }catch(_){}
+  if(renderer){
+    const m=renderer.match(/ANGLE\s*\(([^,]+),\s*([^,]+),/i);
+    const name=(m?m[2]:renderer).replace(/\b(Direct3D[^\s,]*|vs_\d+|ps_\d+|D3D\d+|OpenGL[^\s,]*|Metal)\b/gi,"").trim();
+    const g=findGpu(name);
+    if(g){$("in-gpu").value=g[0];$("in-gpu-count").value=1;notes.push("GPU "+g[0]);}
+    else notes.push('GPU "'+name+'" not in catalog — set it manually');
+  }else notes.push("GPU hidden by browser privacy — set it manually");
+  if(navigator.deviceMemory){
+    const cur=parseFloat($("in-ram").value);
+    if(!Number.isFinite(cur)||cur<8) $("in-ram").value=navigator.deviceMemory; // never downgrade a larger entered value
+    notes.push("RAM ≥"+navigator.deviceMemory+" GB (browser caps detection — correct if wrong)");
+  }else notes.push("RAM not exposed — set it manually");
+  if(navigator.hardwareConcurrency)notes.push(navigator.hardwareConcurrency+" CPU cores");
+  return notes;
+}
+function showDetect(notes){
+  const d=$("detect-note");
+  d.hidden=false;
+  d.textContent="Detected: "+notes.join(" · ")+" — correct anything that's wrong.";
+}
+
+/* ---------------- wiring ---------------- */
+function copyText(t){
+  if(navigator.clipboard&&navigator.clipboard.writeText) return navigator.clipboard.writeText(t);
+  const ta=document.createElement("textarea");
+  ta.value=t;ta.style.position="fixed";ta.style.opacity="0";
+  document.body.appendChild(ta);ta.focus();ta.select();
+  let ok=false;
+  try{ok=document.execCommand("copy");}catch(_){}
+  document.body.removeChild(ta);
+  return ok?Promise.resolve():Promise.reject(new Error("copy failed"));
+}
+function init(){
+  // datalists
+  $("gpu-list").innerHTML=GPUS.map(g=>`<option value="${g[0]}">`).join("");
+  $("cpu-list").innerHTML=CPUS.map(c=>`<option value="${c}">`).join("");
+  $("btn-detect").onclick=()=>{const notes=detectHardware();render();writeHash();showDetect(notes);};
+  readHash();
+  if(!location.hash) showDetect(detectHardware());
+  for(const id of ["in-os","in-gpu","in-gpu-count","in-cpu","in-ram","in-ctx"]){
+    $(id).addEventListener("input",()=>{render();writeHash();});
+    $(id).addEventListener("change",()=>{render();writeHash();});
+  }
+  $("btn-copy").onclick=async()=>{
+    try{ await copyText(buildReport()); $("btn-copy").textContent="Copied ✓"; }
+    catch(_){ $("btn-copy").textContent="Copy failed — select the report and copy manually"; }
+    setTimeout(()=>$("btn-copy").textContent="Copy plan as text",1500);
+  };
+  $("btn-link").onclick=async()=>{
+    try{ await copyText(location.href); $("btn-link").textContent="Link copied ✓"; }
+    catch(_){ $("btn-link").textContent="Copy failed — copy the address bar instead"; }
+    setTimeout(()=>$("btn-link").textContent="Copy shareable link",1500);
+  };
+  render();
+}
+init();
+</script>
+</body>
+</html>
